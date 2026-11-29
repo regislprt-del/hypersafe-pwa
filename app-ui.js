@@ -18,6 +18,35 @@ async function toggleSlot(kind, slot) {
 }
 async function setAnchor() { let value=Number($('#anchorValue').value); if(!Number.isFinite(value))return; value=clamp(value); const {data,error}=await sb.from('anchors').insert({couple_id:profile.couple_id,score:value,created_by:session.user.id}).select().single(); if(error)return toast(error.message); if(data&&!anchors.some(a=>a.id===data.id)){anchors.push(data);anchors.sort((a,b)=>new Date(a.anchor_at)-new Date(b.anchor_at));} if(data?.id&&typeof window.notifyPartnerOfChange==='function')window.notifyPartnerOfChange('anchors',data.id); renderAll();toast('Nouvelle référence enregistrée'); }
 function rateTierNumber(rate){return Math.max(1,THRESHOLDS.findIndex(x=>rate<=x.max)+1)}
+function timeUntilNextTier(now,rate,tier){
+  if(!anchors.length||tier>=THRESHOLDS.length)return null;
+  const anchor=anchorFor(now);
+  if(!anchor)return null;
+  const boundary=THRESHOLDS[tier-1]?.max;
+  if(!Number.isFinite(boundary))return null;
+
+  const anchorAt=new Date(anchor.anchor_at);
+  let cursor=anchorAt;
+  const relevant=events
+    .filter(e=>{const d=new Date(e.occurred_at);return d>=anchorAt&&d<=now;})
+    .sort((a,b)=>new Date(a.occurred_at)-new Date(b.occurred_at));
+  if(relevant.length)cursor=new Date(relevant[relevant.length-1].occurred_at);
+
+  const incrementsNeeded=Math.max(1,Math.floor(boundary-rate)+1);
+  const elapsed=Math.max(0,now.getTime()-cursor.getTime());
+  const completedHours=Math.floor(elapsed/3600000);
+  const nextIncrementAt=cursor.getTime()+(completedHours+1)*3600000;
+  const targetAt=nextIncrementAt+(incrementsNeeded-1)*3600000;
+  return Math.max(0,targetAt-now.getTime());
+}
+function fmtRemainingMs(ms){
+  if(!Number.isFinite(ms))return '—';
+  const totalMinutes=Math.max(0,Math.ceil(ms/60000));
+  const hours=Math.floor(totalMinutes/60),minutes=totalMinutes%60;
+  if(hours&&minutes)return `${hours}h${String(minutes).padStart(2,'0')}`;
+  if(hours)return `${hours}h`;
+  return `${minutes}min`;
+}
 function averageRateOverDays(days=2,now=new Date()){
   if(!anchors.length)return null;
   const earliest=new Date(anchors[0].anchor_at);
@@ -106,8 +135,8 @@ function renderRate(){
         const remaining=Math.max(0,Math.round((78-r)*10)/10);
         nextText.textContent=`${fmtHours(remaining)} avant le maximum`;
       }else{
-        const remaining=Math.max(0,Math.round((boundary-r)*10)/10);
-        nextText.textContent=`Palier ${nextTier} après ${boundary}h • ${fmtHours(remaining)} avant le seuil`;
+        const remainingMs=timeUntilNextTier(now,r,tier);
+        nextText.textContent=`Palier ${nextTier} après ${boundary}h • ${fmtRemainingMs(remainingMs)} avant le palier`;
       }
     }
   }
