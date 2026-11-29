@@ -57,7 +57,7 @@ async function init(){
   sb.auth.onAuthStateChange(async(_event,nextSession)=>{session=nextSession;if(!nextSession){cleanupRealtime();profile=null;couple=null;anchors=[];events=[];show('#authView')}});
   window.addEventListener('pageshow',()=>restorePersistentSession().catch(()=>{}));
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')restorePersistentSession().catch(()=>{})});
-  if('serviceWorker'in navigator){navigator.serviceWorker.register('./sw.js?v=8',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{})}
+  if('serviceWorker'in navigator){navigator.serviceWorker.register('./sw.js?v=9',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{})}
 }
 async function enterSession(){const{data:p,error}=await sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle();if(error)return toast(error.message);profile=p;if(!profile?.couple_id){show('#pairView');return}try{await loadAll();show('#appView');subscribeRealtime();renderAll()}catch(e){toast(e.message||'Erreur de synchronisation')}}
 async function loadAll(){ $('#syncBadge').textContent='Synchronisation…';const{data:c,error:coupleError}=await sb.from('couples').select('*').eq('id',profile.couple_id).single();if(coupleError)throw coupleError;const[allAnchors,allEvents]=await Promise.all([fetchAll('anchors',profile.couple_id,'anchor_at'),fetchAll('events',profile.couple_id,'occurred_at')]);couple=c;anchors=allAnchors;events=allEvents;$('#syncBadge').textContent='Synchronisé'}
