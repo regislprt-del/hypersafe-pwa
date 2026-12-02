@@ -70,11 +70,11 @@
 
     if (relevant.length) cursor = new Date(relevant[relevant.length - 1].occurred_at);
 
-    const incrementsNeeded = Math.max(1, Math.ceil(78 - rate - 1e-9));
+    const incrementsNeeded = Math.max(1, Math.ceil((78 - rate) * 60 - 1e-9));
     const elapsed = Math.max(0, now.getTime() - cursor.getTime());
-    const completedHours = Math.floor(elapsed / 3600000);
-    const nextIncrementAt = cursor.getTime() + (completedHours + 1) * 3600000;
-    const targetAt = nextIncrementAt + (incrementsNeeded - 1) * 3600000;
+    const completedMinutes = Math.floor(elapsed / 60000);
+    const nextIncrementAt = cursor.getTime() + (completedMinutes + 1) * 60000;
+    const targetAt = nextIncrementAt + (incrementsNeeded - 1) * 60000;
     const remaining = Math.max(0, targetAt - now.getTime());
 
     target.innerHTML = `<span class="time-to-78-label">Temps restant avant le maximum (78h)</span><span class="time-to-78-value">${formatRemaining(remaining)}</span>`;
