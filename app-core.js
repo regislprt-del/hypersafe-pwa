@@ -40,7 +40,7 @@ function rateAt(at=new Date()){
   const relevant=events.filter(e=>{const d=new Date(e.occurred_at);return d>=aDate&&d<=when}).sort((x,y)=>new Date(x.occurred_at)-new Date(y.occurred_at));
   for(const e of relevant){
     const d=new Date(e.occurred_at);
-    value=clamp(value+Math.max(0,Math.floor((d-cursor)/60000))/60);
+    value=clamp(value+Math.max(0,Math.floor((d-cursor)/3600000)));
     value=clamp(value-Number(e.impact));
     cursor=d;
   }
