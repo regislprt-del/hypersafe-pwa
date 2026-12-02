@@ -32,11 +32,11 @@ function timeUntilNextTier(now,rate,tier){
     .sort((a,b)=>new Date(a.occurred_at)-new Date(b.occurred_at));
   if(relevant.length)cursor=new Date(relevant[relevant.length-1].occurred_at);
 
-  const incrementsNeeded=Math.max(1,Math.floor(boundary-rate)+1);
+  const incrementsNeeded=Math.max(1,Math.floor((boundary-rate)*60+1e-9)+1);
   const elapsed=Math.max(0,now.getTime()-cursor.getTime());
-  const completedHours=Math.floor(elapsed/3600000);
-  const nextIncrementAt=cursor.getTime()+(completedHours+1)*3600000;
-  const targetAt=nextIncrementAt+(incrementsNeeded-1)*3600000;
+  const completedMinutes=Math.floor(elapsed/60000);
+  const nextIncrementAt=cursor.getTime()+(completedMinutes+1)*60000;
+  const targetAt=nextIncrementAt+(incrementsNeeded-1)*60000;
   return Math.max(0,targetAt-now.getTime());
 }
 function fmtRemainingMs(ms){
