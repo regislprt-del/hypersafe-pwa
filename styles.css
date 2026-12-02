@@ -18,8 +18,8 @@
 
 .event-name{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .event-label{min-width:0}
-.event-impact{flex:0 0 auto;color:#0f172a;font-size:.88em;font-weight:800;white-space:nowrap}
+.event-impact{flex:0 0 auto;color:#22c55e;font-size:1.76em;font-weight:800;white-space:nowrap}
 @media(max-width:700px){
   .event-name{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px}
-  .event-impact{font-size:11px}
+  .event-impact{font-size:22px}
 }
