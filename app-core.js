@@ -74,17 +74,45 @@ function currentRate(at=new Date()){
 }
 function resultRateForEvent(target){return rateAt(new Date(target.occurred_at))??0}
 async function fetchAll(table,coupleId,orderColumn){const pageSize=1000;let from=0,all=[];while(true){const{data,error}=await withJwtSkewRetry(()=>sb.from(table).select('*').eq('couple_id',coupleId).order(orderColumn,{ascending:true}).range(from,from+pageSize-1));if(error)throw error;const rows=data||[];all=all.concat(rows);if(rows.length<pageSize)break;from+=pageSize}return all}
+let reconnectTimer=null;
+function showReconnectState(){
+  show('#authView');
+  const card=$('#authView');
+  if(!card)return;
+  card.classList.add('reconnecting');
+  const submit=$('#authSubmit');
+  if(submit){submit.textContent='Reconnexion automatique…';submit.disabled=true;}
+}
+function clearReconnectState(){
+  if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null;}
+  const card=$('#authView');
+  if(card)card.classList.remove('reconnecting');
+  const submit=$('#authSubmit');
+  if(submit){submit.disabled=false;submit.textContent=authMode==='login'?'Se connecter':'Créer le compte';}
+}
+function scheduleSessionReconnect(){
+  if(reconnectTimer)return;
+  showReconnectState();
+  reconnectTimer=setTimeout(async()=>{
+    reconnectTimer=null;
+    try{
+      const ok=await restorePersistentSession();
+      if(ok&&profile){clearReconnectState();return;}
+    }catch(_){}
+    scheduleSessionReconnect();
+  },15000);
+}
 async function restorePersistentSession(){if(!sb)return false;const{data,error}=await sb.auth.getSession();if(error||!data?.session)return false;const changedUser=!session||session.user?.id!==data.session.user?.id;session=data.session;if(changedUser||!profile)await enterSession();return true}
 async function init(){
   if(!CONFIG.SUPABASE_URL||!CONFIG.SUPABASE_ANON_KEY){toast('Configuration Supabase manquante.');show('#authView');return}
   sb=window.supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_ANON_KEY,{auth:{storage:window.localStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-  const restored=await restorePersistentSession();if(!restored)show('#authView');
+  const restored=await restorePersistentSession();if(!restored)show('#authView');else if(session&&!profile)scheduleSessionReconnect();
   sb.auth.onAuthStateChange(async(_event,nextSession)=>{session=nextSession;if(!nextSession){cleanupRealtime();profile=null;couple=null;anchors=[];events=[];show('#authView')}});
   window.addEventListener('pageshow',()=>restorePersistentSession().catch(()=>{}));
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')restorePersistentSession().catch(()=>{})});
   if('serviceWorker'in navigator){navigator.serviceWorker.register('./sw.js?v=9',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{})}
 }
-async function enterSession(){const{data:p,error}=await withJwtSkewRetry(()=>sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle());if(error)return toast(isJwtFutureError(error)?'Synchronisation Supabase en cours, réessayez dans quelques secondes.':error.message);profile=p;if(!profile?.couple_id){show('#pairView');return}try{await loadAll();show('#appView');subscribeRealtime();renderAll()}catch(e){toast(isJwtFutureError(e)?'Synchronisation Supabase en cours, réessayez dans quelques secondes.':(e.message||'Erreur de synchronisation'))}}
+async function enterSession(){const{data:p,error}=await withJwtSkewRetry(()=>sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle());if(error){if(isJwtFutureError(error)){toast('Synchronisation Supabase temporairement indisponible. Reconnexion automatique en cours.');scheduleSessionReconnect();return;}return toast(error.message)}profile=p;if(!profile?.couple_id){clearReconnectState();show('#pairView');return}try{await loadAll();clearReconnectState();show('#appView');subscribeRealtime();renderAll()}catch(e){if(isJwtFutureError(e)){toast('Synchronisation Supabase temporairement indisponible. Reconnexion automatique en cours.');scheduleSessionReconnect();return;}toast(e.message||'Erreur de synchronisation')}}
 async function loadAll(){ $('#syncBadge').textContent='Synchronisation…';const{data:c,error:coupleError}=await withJwtSkewRetry(()=>sb.from('couples').select('*').eq('id',profile.couple_id).single());if(coupleError)throw coupleError;const[allAnchors,allEvents]=await Promise.all([fetchAll('anchors',profile.couple_id,'anchor_at'),fetchAll('events',profile.couple_id,'occurred_at')]);couple=c;anchors=allAnchors;events=allEvents;$('#syncBadge').textContent='Synchronisé'}
 function applyRealtimePayload(table,payload){if(table==='events'){if(payload.eventType==='INSERT'){if(!events.some(e=>e.id===payload.new.id))events.push(payload.new)}else if(payload.eventType==='UPDATE')events=events.map(e=>e.id===payload.new.id?payload.new:e);else if(payload.eventType==='DELETE')events=events.filter(e=>e.id!==payload.old.id);events.sort((a,b)=>new Date(a.occurred_at)-new Date(b.occurred_at))}if(table==='anchors'&&payload.eventType==='INSERT'){if(!anchors.some(a=>a.id===payload.new.id))anchors.push(payload.new);anchors.sort((a,b)=>new Date(a.anchor_at)-new Date(b.anchor_at))}renderAll()}
 function subscribeRealtime(){cleanupRealtime();realtimeChannel=sb.channel(`couple-live-${profile.couple_id}`).on('postgres_changes',{event:'*',schema:'public',table:'events',filter:`couple_id=eq.${profile.couple_id}`},p=>applyRealtimePayload('events',p)).on('postgres_changes',{event:'*',schema:'public',table:'anchors',filter:`couple_id=eq.${profile.couple_id}`},p=>applyRealtimePayload('anchors',p)).subscribe(v=>{if(v==='SUBSCRIBED')$('#syncBadge').textContent='Synchronisé'})}
