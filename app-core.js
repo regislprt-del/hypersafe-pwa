@@ -31,6 +31,18 @@ const fmtHoursSigned=(n)=>{
 };
 const localDay=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const typeInfo=k=>TYPES.find(x=>x[0]===k);
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const isJwtFutureError=error=>/jwt issued at future/i.test(String(error?.message||error||''));
+async function withJwtSkewRetry(operation){
+  const waits=[0,5000,15000,30000];
+  let lastResult;
+  for(let i=0;i<waits.length;i++){
+    if(waits[i])await sleep(waits[i]);
+    lastResult=await operation();
+    if(!isJwtFutureError(lastResult?.error))return lastResult;
+  }
+  return lastResult;
+}
 function toast(message){const t=$('#toast');t.textContent=message;t.classList.remove('hidden');setTimeout(()=>t.classList.add('hidden'),3200)}
 function show(id){['#authView','#pairView','#appView'].forEach(x=>$(x).classList.add('hidden'));$(id).classList.remove('hidden')}
 function anchorFor(at=new Date()){const ts=new Date(at).getTime();let found=null;for(const a of anchors){if(new Date(a.anchor_at).getTime()<=ts)found=a;else break}return found}
@@ -61,7 +73,7 @@ function currentRate(at=new Date()){
   return value;
 }
 function resultRateForEvent(target){return rateAt(new Date(target.occurred_at))??0}
-async function fetchAll(table,coupleId,orderColumn){const pageSize=1000;let from=0,all=[];while(true){const{data,error}=await sb.from(table).select('*').eq('couple_id',coupleId).order(orderColumn,{ascending:true}).range(from,from+pageSize-1);if(error)throw error;const rows=data||[];all=all.concat(rows);if(rows.length<pageSize)break;from+=pageSize}return all}
+async function fetchAll(table,coupleId,orderColumn){const pageSize=1000;let from=0,all=[];while(true){const{data,error}=await withJwtSkewRetry(()=>sb.from(table).select('*').eq('couple_id',coupleId).order(orderColumn,{ascending:true}).range(from,from+pageSize-1));if(error)throw error;const rows=data||[];all=all.concat(rows);if(rows.length<pageSize)break;from+=pageSize}return all}
 async function restorePersistentSession(){if(!sb)return false;const{data,error}=await sb.auth.getSession();if(error||!data?.session)return false;const changedUser=!session||session.user?.id!==data.session.user?.id;session=data.session;if(changedUser||!profile)await enterSession();return true}
 async function init(){
   if(!CONFIG.SUPABASE_URL||!CONFIG.SUPABASE_ANON_KEY){toast('Configuration Supabase manquante.');show('#authView');return}
@@ -72,8 +84,8 @@ async function init(){
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')restorePersistentSession().catch(()=>{})});
   if('serviceWorker'in navigator){navigator.serviceWorker.register('./sw.js?v=9',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{})}
 }
-async function enterSession(){const{data:p,error}=await sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle();if(error)return toast(error.message);profile=p;if(!profile?.couple_id){show('#pairView');return}try{await loadAll();show('#appView');subscribeRealtime();renderAll()}catch(e){toast(e.message||'Erreur de synchronisation')}}
-async function loadAll(){ $('#syncBadge').textContent='Synchronisation…';const{data:c,error:coupleError}=await sb.from('couples').select('*').eq('id',profile.couple_id).single();if(coupleError)throw coupleError;const[allAnchors,allEvents]=await Promise.all([fetchAll('anchors',profile.couple_id,'anchor_at'),fetchAll('events',profile.couple_id,'occurred_at')]);couple=c;anchors=allAnchors;events=allEvents;$('#syncBadge').textContent='Synchronisé'}
+async function enterSession(){const{data:p,error}=await withJwtSkewRetry(()=>sb.from('profiles').select('*').eq('id',session.user.id).maybeSingle());if(error)return toast(isJwtFutureError(error)?'Synchronisation Supabase en cours, réessayez dans quelques secondes.':error.message);profile=p;if(!profile?.couple_id){show('#pairView');return}try{await loadAll();show('#appView');subscribeRealtime();renderAll()}catch(e){toast(isJwtFutureError(e)?'Synchronisation Supabase en cours, réessayez dans quelques secondes.':(e.message||'Erreur de synchronisation'))}}
+async function loadAll(){ $('#syncBadge').textContent='Synchronisation…';const{data:c,error:coupleError}=await withJwtSkewRetry(()=>sb.from('couples').select('*').eq('id',profile.couple_id).single());if(coupleError)throw coupleError;const[allAnchors,allEvents]=await Promise.all([fetchAll('anchors',profile.couple_id,'anchor_at'),fetchAll('events',profile.couple_id,'occurred_at')]);couple=c;anchors=allAnchors;events=allEvents;$('#syncBadge').textContent='Synchronisé'}
 function applyRealtimePayload(table,payload){if(table==='events'){if(payload.eventType==='INSERT'){if(!events.some(e=>e.id===payload.new.id))events.push(payload.new)}else if(payload.eventType==='UPDATE')events=events.map(e=>e.id===payload.new.id?payload.new:e);else if(payload.eventType==='DELETE')events=events.filter(e=>e.id!==payload.old.id);events.sort((a,b)=>new Date(a.occurred_at)-new Date(b.occurred_at))}if(table==='anchors'&&payload.eventType==='INSERT'){if(!anchors.some(a=>a.id===payload.new.id))anchors.push(payload.new);anchors.sort((a,b)=>new Date(a.anchor_at)-new Date(b.anchor_at))}renderAll()}
 function subscribeRealtime(){cleanupRealtime();realtimeChannel=sb.channel(`couple-live-${profile.couple_id}`).on('postgres_changes',{event:'*',schema:'public',table:'events',filter:`couple_id=eq.${profile.couple_id}`},p=>applyRealtimePayload('events',p)).on('postgres_changes',{event:'*',schema:'public',table:'anchors',filter:`couple_id=eq.${profile.couple_id}`},p=>applyRealtimePayload('anchors',p)).subscribe(v=>{if(v==='SUBSCRIBED')$('#syncBadge').textContent='Synchronisé'})}
 function cleanupRealtime(){if(realtimeChannel&&sb)sb.removeChannel(realtimeChannel);realtimeChannel=null}
