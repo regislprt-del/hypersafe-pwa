@@ -10,13 +10,17 @@
   <link rel="icon" href="icons/icon-192.png?v=10" type="image/png" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png?v=10" />
   <link rel="manifest" href="manifest.webmanifest?v=10" />
-  <link rel="stylesheet" href="styles.css?v=27" />
+  <link rel="stylesheet" href="styles.css?v=28" />
   <title>Gestion Hypersexualité</title>
 </head>
 <body>
   <div id="toast" class="toast hidden"></div>
   <main class="shell">
-    <section id="authView" class="auth-card">
+    <section id="startupView" class="auth-card" role="status" aria-live="polite">
+      <img src="icons/icon-192.png?v=10" class="auth-logo" alt="Logo HyperSafe" />
+      <p id="startupMessage" class="muted">Ouverture d’HyperSafe…</p>
+    </section>
+    <section id="authView" class="auth-card hidden" hidden>
       <img src="icons/icon-192.png?v=10" class="auth-logo" alt="Logo HyperSafe" />
       <h1>Gestion Hypersexualité</h1><p class="muted">Suivi partagé et privé du couple</p>
       <div class="tabs"><button class="tab active" data-auth-tab="login">Connexion</button><button class="tab" data-auth-tab="signup">Créer un compte</button></div>
@@ -64,6 +68,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
-  <script src="config.js?v=10"></script><script src="app-core.js?v=28"></script><script src="app-ui.js?v=35"></script><script src="event-time-edit.js?v=13"></script><script src="history-control.js?v=20"></script><script src="recent-3days.js?v=15"></script><script src="trend-background.js?v=15"></script>
+  <script src="config.js?v=10"></script><script src="app-core.js?v=29"></script><script src="app-ui.js?v=35"></script><script src="event-time-edit.js?v=13"></script><script src="history-control.js?v=20"></script><script src="recent-3days.js?v=15"></script><script src="trend-background.js?v=15"></script>
   <script src="auth-redirect.js?v=10"></script><script src="push-notifications.js?v=13"></script><script src="pdf-export.js?v=18"></script><script src="manual-adjust.js?v=13"></script><script src="reset-control.js?v=12"></script><script src="day-reset.js?v=10"></script><script src="report-count-7days.js?v=14"></script><script src="time-to-78.js?v=26"></script>
 </body></html>

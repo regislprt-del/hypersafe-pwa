@@ -44,7 +44,17 @@ async function withJwtSkewRetry(operation){
   return lastResult;
 }
 function toast(message){const t=$('#toast');t.textContent=message;t.classList.remove('hidden');setTimeout(()=>t.classList.add('hidden'),3200)}
-function show(id){['#authView','#pairView','#appView'].forEach(x=>$(x).classList.add('hidden'));$(id).classList.remove('hidden')}
+function show(id){
+  const active=document.activeElement;
+  if(id!=='#authView'&&$('#authView').contains(active))active.blur();
+  ['#startupView','#authView','#pairView','#appView'].forEach(x=>{
+    const view=$(x);
+    const hidden=x!==id;
+    view.classList.toggle('hidden',hidden);
+    view.hidden=hidden;
+  });
+}
+function sessionViewReady(){return !$('#appView').classList.contains('hidden')||!$('#pairView').classList.contains('hidden')}
 function anchorFor(at=new Date()){const ts=new Date(at).getTime();let found=null;for(const a of anchors){if(new Date(a.anchor_at).getTime()<=ts)found=a;else break}return found}
 function rateAt(at=new Date()){
   const when=new Date(at),a=anchorFor(when);if(!a)return null;
@@ -76,12 +86,8 @@ function resultRateForEvent(target){return rateAt(new Date(target.occurred_at))?
 async function fetchAll(table,coupleId,orderColumn){const pageSize=1000;let from=0,all=[];while(true){const{data,error}=await withJwtSkewRetry(()=>sb.from(table).select('*').eq('couple_id',coupleId).order(orderColumn,{ascending:true}).range(from,from+pageSize-1));if(error)throw error;const rows=data||[];all=all.concat(rows);if(rows.length<pageSize)break;from+=pageSize}return all}
 let reconnectTimer=null;
 function showReconnectState(){
-  show('#authView');
-  const card=$('#authView');
-  if(!card)return;
-  card.classList.add('reconnecting');
-  const submit=$('#authSubmit');
-  if(submit){submit.textContent='Reconnexion automatique…';submit.disabled=true;}
+  $('#startupMessage').textContent='Reconnexion automatique…';
+  show('#startupView');
 }
 function clearReconnectState(){
   if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null;}
@@ -97,17 +103,34 @@ function scheduleSessionReconnect(){
     reconnectTimer=null;
     try{
       const ok=await restorePersistentSession();
-      if(ok&&profile){clearReconnectState();return;}
+      if(!ok){clearReconnectState();show('#authView');return;}
+      if(sessionViewReady()){clearReconnectState();return;}
     }catch(_){}
     scheduleSessionReconnect();
   },15000);
 }
-async function restorePersistentSession(){if(!sb)return false;const{data,error}=await sb.auth.getSession();if(error||!data?.session)return false;const changedUser=!session||session.user?.id!==data.session.user?.id;session=data.session;if(changedUser||!profile)await enterSession();return true}
+async function restorePersistentSession(){
+  if(!sb)return false;
+  const{data,error}=await sb.auth.getSession();
+  if(error)throw error;
+  if(!data?.session)return false;
+  const changedUser=!session||session.user?.id!==data.session.user?.id;
+  session=data.session;
+  if(changedUser||!profile||!sessionViewReady())await enterSession();
+  return true;
+}
 async function init(){
   if(!CONFIG.SUPABASE_URL||!CONFIG.SUPABASE_ANON_KEY){toast('Configuration Supabase manquante.');show('#authView');return}
   sb=window.supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_ANON_KEY,{auth:{storage:window.localStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-  const restored=await restorePersistentSession();if(!restored)show('#authView');else if(session&&!profile)scheduleSessionReconnect();
-  sb.auth.onAuthStateChange(async(_event,nextSession)=>{session=nextSession;if(!nextSession){cleanupRealtime();profile=null;couple=null;anchors=[];events=[];show('#authView')}});
+  try{
+    const restored=await restorePersistentSession();
+    if(!restored){clearReconnectState();show('#authView');}
+    else if(!sessionViewReady())scheduleSessionReconnect();
+  }catch(error){
+    toast(error?.message||'Connexion temporairement indisponible.');
+    scheduleSessionReconnect();
+  }
+  sb.auth.onAuthStateChange(async(_event,nextSession)=>{session=nextSession;if(!nextSession){clearReconnectState();cleanupRealtime();profile=null;couple=null;anchors=[];events=[];show('#authView')}});
   window.addEventListener('pageshow',()=>restorePersistentSession().catch(()=>{}));
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')restorePersistentSession().catch(()=>{})});
   if('serviceWorker'in navigator){navigator.serviceWorker.register('./sw.js?v=9',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{})}
